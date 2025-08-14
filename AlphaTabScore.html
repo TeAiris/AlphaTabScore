@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>AlphaTab — AlphaTex + Player + Cursor</title>
+  <script src="https://cdn.jsdelivr.net/npm/@coderline/alphatab@latest/dist/alphaTab.js"></script>
+  <style>
+    body { margin: 0; font-family: system-ui, Arial; }
+    #sheet { width: 100vw; height: 80vh; }
+    .controls { display:flex; gap:8px; align-items:center; padding:10px; border-top:1px solid #ddd; }
+    .controls button { padding:6px 10px; }
+    .spacer { flex:1; }
+
+    /* AlphaTab playback cursors */
+    .at-cursor-bar {
+      /* Color of the bar background when a bar is played */
+      background: rgba(255, 242, 0, 0.25);
+    }
+    .at-selection div {
+      /* Color of the selection background */
+      background: rgba(64, 64, 255, 0.1);
+    }
+    .at-cursor-beat {
+      /* The vertical beat cursor line */
+      background: rgba(64, 64, 255, 0.75);
+      width: 3px;
+    }
+    .at-highlight * {
+      /* Color of music symbols while being played */
+      fill: #0078ff;
+      stroke: #0078ff;
+    }
+  </style>
+</head>
+<body>
+  <div id="sheet"></div>
+
+  <div class="controls">
+    <button id="play" disabled>Play</button>
+    <button id="stop" disabled>Stop</button>
+    <span id="status">Loading soundfont… 0%</span>
+    <span class="spacer"></span>
+    <label>Tempo:
+      <input id="tempo" type="range" min="40" max="220" value="110">
+      <span id="tempoVal">110</span> BPM
+    </label>
+    <span id="pos">00:00 / 00:00</span>
+  </div>
+
+  <script>
+    const container = document.getElementById('sheet');
+
+    // Create AlphaTab with player + cursor + auto-scroll
+    const api = new alphaTab.AlphaTabApi(container, {
+      player: {
+        enablePlayer: true,
+        enableCursor: true,
+        // soundFont: "https://files.catbox.moe/z4p89y.sf2", // (commented per your request)
+        soundFont: "https://cdn.jsdelivr.net/npm/@coderline/alphatab@latest/dist/soundfont/sonivox.sf2",
+        scrollElement: container
+      }
+    });
+
+    // Minimal valid AlphaTex — starts with \tempo
+    const TEX = '\\tempo 110 . :4 C4 D4 E4 F4 | G4 A4 B4 C5';
+    api.tex(TEX);
+
+    // --- UI refs
+    const btnPlay = document.getElementById('play');
+    const btnStop = document.getElementById('stop');
+    const status = document.getElementById('status');
+    const tempoSlider = document.getElementById('tempo');
+    const tempoVal = document.getElementById('tempoVal');
+    const pos = document.getElementById('pos');
+
+    // --- SoundFont load progress
+    api.soundFontLoad.on(e => {
+      const pct = Math.floor((e.loaded / e.total) * 100);
+      status.textContent = `Loading soundfont… ${pct}%`;
+    });
+    api.playerReady.on(() => {
+      status.textContent = 'Ready';
+      btnStop.disabled = false;
+      btnPlay.disabled = false;
+    });
+
+    // --- Play/Pause + Stop
+    btnPlay.onclick = () => api.playPause();
+    btnStop.onclick = () => api.stop();
+
+    // Reflect state in the button label
+    api.playerStateChanged.on(e => {
+      const playing = e.state === alphaTab.synth.PlayerState.Playing;
+      btnPlay.textContent = playing ? 'Pause' : 'Play';
+    });
+
+    // --- Time display (mm:ss / mm:ss)
+    function fmt(ms) {
+      const s = Math.floor(ms / 1000);
+      const m = Math.floor(s / 60);
+      const r = s - m * 60;
+      return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    }
+    api.playerPositionChanged.on(e => {
+      pos.textContent = `${fmt(e.currentTime)} / ${fmt(e.endTime)}`;
+    });
+
+    // --- Tempo control (maps to playbackSpeed relative to initial tempo)
+    let baseBpm = 110; // from \tempo 110 in TEX
+    tempoVal.textContent = tempoSlider.value;
+
+    tempoSlider.addEventListener('input', () => {
+      const bpm = parseInt(tempoSlider.value, 10) || baseBpm;
+      tempoVal.textContent = bpm;
+      api.playbackSpeed = bpm / baseBpm;
+    });
+
+    // Update base BPM when a new score is loaded
+    api.scoreLoaded.on(score => {
+      const initial = score?.masterBars?.[0]?.tempo ?? score?.tempo ?? baseBpm;
+      baseBpm = initial;
+      if (!tempoSlider.dataset.touched) {
+        tempoSlider.value = initial;
+        tempoVal.textContent = initial;
+        api.playbackSpeed = 1.0;
+      }
+    });
+    tempoSlider.addEventListener('change', () => tempoSlider.dataset.touched = '1');
+  </script>
+</body>
+</html>
